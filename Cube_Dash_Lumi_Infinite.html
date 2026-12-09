@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cube Dash — Lumi infinite</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#080d1b;color:#fff;font-family:Arial, sans-serif;display:grid;place-items:center;min-height:100vh}
+.wrap{width:min(960px,96vw)}h1{text-align:center;letter-spacing:3px;margin:12px 0;color:#7cf7ff;text-shadow:0 0 18px #24c9ff}
+.panel{background:linear-gradient(145deg,#151e38,#0b1125);border:1px solid #34466f;border-radius:18px;padding:18px;box-shadow:0 15px 50px #0009}
+#menu{text-align:center}#menu p{color:#c7d5ef}.levels{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px;margin:18px 0}
+.level{border:1px solid #53678f;border-radius:12px;padding:13px 8px;background:#1a2948;color:white;cursor:pointer;font-weight:bold;min-height:76px}
+.level:hover{transform:translateY(-2px);border-color:#7cf7ff;background:#23385d}
+.level small{display:block;color:#b6c9e8;font-weight:normal;margin-top:6px}
+button{font-size:15px}#game{display:none}canvas{width:100%;display:block;border-radius:12px;background:#111; border:1px solid #50658d}
+.hud{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:0 0 10px;color:#d8e8ff;font-weight:bold}
+.actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px}
+.actions button,.mainbtn{border:0;border-radius:10px;padding:11px 18px;background:#20c8e8;color:#06101d;font-weight:bold;cursor:pointer}
+.actions button.secondary{background:#283958;color:#fff;border:1px solid #62779d}
+.tip{text-align:center;color:#aebfdd;font-size:13px;margin:12px 0 2px}
+#message{min-height:25px;text-align:center;color:#7cf7ff;font-weight:bold;margin-top:8px}
+</style></head>
+<body><div class="wrap">
+<h1> CUBE DASH ∞ </h1>
+<div class="panel" id="menu">
+<h2>Alege nivelul de start</h2>
+<p>Alege lumea în care vrei să joci. Harta aleasă rămâne aceeași până ieși în meniu.</p>
+<div class="levels" id="levelButtons"></div>
+<p>Fiecare lume are decor și culori diferite. Joacă fără sfârșit pe harta aleasă!</p>
+</div>
+<div class="panel" id="game">
+<div class="hud"><span id="levelLabel">Nivel 1</span><span id="worldLabel">Neon City</span><span id="scoreLabel">Scor: 0</span></div>
+<canvas id="c" width="900" height="420"></canvas>
+<div id="message">Apasă SPACE / ↑ / click ca să sari. Nu poți sări din nou până nu aterizezi.</div>
+<div class="actions"><button id="pauseBtn" class="secondary">Pauză</button><button id="restartBtn" class="secondary">Reîncepe nivelul</button><button id="menuBtn">Meniu</button></div>
+<div class="tip">SPACE / ↑ / W sau click = o singură săritură când atingi solul ori o platformă.</div>
+</div></div>
+<script>
+const worlds=[
+ {name:"Neon City",sky:["#08152e","#183e70"],ground:"#142a49",glow:"#37eaff",plat:"#41eaff",haz:"#ff477e",stars:"#b9faff"},
+ {name:"Lava Rush",sky:["#260d16","#7c271c"],ground:"#3a171d",glow:"#ff9d38",plat:"#ffc05a",haz:"#ffdf4d",stars:"#ffb46b"},
+ {name:"Frost Kingdom",sky:["#09243a","#3d799a"],ground:"#1c4964",glow:"#9df4ff",plat:"#c5f8ff",haz:"#ff7fba",stars:"#e7ffff"},
+ {name:"Jungle Run",sky:["#09281e","#24633c"],ground:"#153d2c",glow:"#a6ff62",plat:"#c3f76c",haz:"#ffcf43",stars:"#d7ffab"},
+ {name:"Galaxy Rift",sky:["#160b36","#482a78"],ground:"#25184d",glow:"#d4a0ff",plat:"#d9b4ff",haz:"#ff6fba",stars:"#eadbff"},
+ {name:"Cyber Storm",sky:["#101a27","#28506a"],ground:"#172c3b",glow:"#5effbb",plat:"#68ffd0",haz:"#ff647c",stars:"#baffeb"}
+];
+const menu=document.getElementById("menu"),game=document.getElementById("game"),canvas=document.getElementById("c"),ctx=canvas.getContext("2d");
+const levelButtons=document.getElementById("levelButtons");
+worlds.forEach((w,i)=>{let b=document.createElement("button");b.className="level";b.innerHTML=`LUMEA ${i+1}<small>${w.name}</small>`;b.onclick=()=>startGame(i);levelButtons.appendChild(b)});
+let level=1,worldIndex=0,score=0,speed=5.2,player,objects=[],particles=[],running=false,paused=false,dead=false,dist=0,last=0,groundY=350,worldChangeFlash=0,secretMode=false,cameraX=0;
+function startGame(index){worldIndex=index;level=index+1;score=0;speed=5.2+(level-1)*.18;menu.style.display="none";game.style.display="block";resetLevel();running=true;paused=false;dead=false;document.getElementById("message").textContent="Pregătește-te!";requestAnimationFrame(loop)}
+function resetLevel(){secretMode=false;cameraX=0;keys.clear();player={x:120,y:groundY-34,w:34,h:34,vy:0,onGround:true,rot:0};objects=[];particles=[];dist=0;dead=false;paused=false;worldChangeFlash=45;document.getElementById("pauseBtn").textContent="Pauză";updateHud();spawnInitial()}
+function updateHud(){document.getElementById("levelLabel").textContent="Nivel "+level;document.getElementById("worldLabel").textContent=worlds[worldIndex].name;document.getElementById("scoreLabel").textContent="Scor: "+Math.floor(score)}
+function spawnInitial(){let x=500;for(let i=0;i<7;i++){let r=Math.random();if(r<.55)objects.push({type:"spike",x:x,y:groundY-30,w:30,h:30});else objects.push({type:"platform",x:x+20,y:255+Math.random()*55,w:95+Math.random()*40,h:14});x+=180+Math.random()*90}}
+function spawn(){let x=cameraX+canvas.width+30;let r=Math.random();
+ if(worldIndex===0){if(r<.48){let n=Math.random()<.35?2:1;for(let i=0;i<n;i++)objects.push({type:"spike",x:x+i*31,y:groundY-30,w:29,h:30})}else{let y=220+Math.random()*75;objects.push({type:"platform",x,y,w:105+Math.random()*55,h:14});if(r>.75)objects.push({type:"spike",x:x+190,y:groundY-30,w:30,h:30})}}
+ else if(worldIndex===1){if(r<.55){for(let i=0;i<(Math.random()<.5?2:1);i++)objects.push({type:"spike",x:x+i*34,y:groundY-30,w:31,h:30})}else{objects.push({type:"platform",x,y:195+Math.random()*45,w:90+Math.random()*45,h:14});objects.push({type:"spike",x:x+155,y:groundY-30,w:30,h:30})}}
+ else if(worldIndex===2){let y=205+Math.random()*65;objects.push({type:"platform",x,y,w:125+Math.random()*50,h:14});if(r<.4)objects.push({type:"spike",x:x+185,y:groundY-30,w:29,h:30})}
+ else if(worldIndex===3){if(r<.4){objects.push({type:"platform",x,y:245+Math.random()*45,w:150,h:14});objects.push({type:"platform",x:x+190,y:205,w:100,h:14})}else{objects.push({type:"spike",x,y:groundY-30,w:30,h:30});if(r>.7)objects.push({type:"spike",x:x+38,y:groundY-30,w:30,h:30})}}
+ else if(worldIndex===4){objects.push({type:"platform",x,y:195+Math.random()*75,w:100+Math.random()*65,h:14});if(r<.5)objects.push({type:"spike",x:x+180,y:groundY-30,w:30,h:30})}
+ else{if(r<.5){objects.push({type:"platform",x,y:215+Math.random()*65,w:95+Math.random()*45,h:14});objects.push({type:"platform",x:x+155,y:185+Math.random()*45,w:90,h:14})}else{objects.push({type:"spike",x,y:groundY-30,w:30,h:30});objects.push({type:"platform",x:x+105,y:240,w:120,h:14})}}
+}
+function jump(){if(!running||paused||dead)return;if(player.onGround){player.vy=-12.8;player.onGround=false}}
+function rectHit(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function die(){dead=true;document.getElementById("message").textContent="Ai lovit un obstacol! Apasă „Reîncepe nivelul”."}
+function drawBackground(w){let g=ctx.createLinearGradient(0,0,0,420);g.addColorStop(0,w.sky[0]);g.addColorStop(1,w.sky[1]);ctx.fillStyle=g;ctx.fillRect(0,0,900,420);
+ for(let i=0;i<65;i++){let x=(i*137-(dist*.22)%900+900)%900,y=(i*71)%230;ctx.fillStyle=w.stars;ctx.globalAlpha=.25+(i%4)*.13;ctx.fillRect(x,y,2,2)}ctx.globalAlpha=1;
+ // Siluete diferite pentru fiecare hartă.
+ if(worldIndex===0){ // oraș cu zgârie-nori
+   for(let i=0;i<12;i++){let x=(i*90-(dist*.32)%90);ctx.fillStyle="#071326";ctx.fillRect(x,185+(i%4)*15,58,165);ctx.fillStyle="#45eaff55";for(let yy=205+(i%4)*15;yy<330;yy+=22)ctx.fillRect(x+10,yy,7,8)}
+ }else if(worldIndex===1){ // vulcani
+   ctx.fillStyle="#481b20";for(let i=0;i<7;i++){let x=(i*160-(dist*.2)%160);ctx.beginPath();ctx.moveTo(x,310);ctx.lineTo(x+75,150+(i%3)*25);ctx.lineTo(x+155,310);ctx.fill()}ctx.fillStyle="#ff8a35";ctx.fillRect(0,300,900,8)
+ }else if(worldIndex===2){ // munți de gheață
+   ctx.fillStyle="#b9efff55";for(let i=0;i<8;i++){let x=(i*135-(dist*.18)%135);ctx.beginPath();ctx.moveTo(x,320);ctx.lineTo(x+68,125+(i%3)*30);ctx.lineTo(x+136,320);ctx.fill()}ctx.fillStyle="#e8fcff";for(let i=0;i<8;i++){let x=(i*135-(dist*.18)%135);ctx.beginPath();ctx.moveTo(x+48,185+(i%3)*30);ctx.lineTo(x+68,125+(i%3)*30);ctx.lineTo(x+88,185+(i%3)*30);ctx.fill()}
+ }else if(worldIndex===3){ // junglă cu copaci
+   for(let i=0;i<13;i++){let x=(i*78-(dist*.27)%78);ctx.fillStyle="#102f23";ctx.fillRect(x+25,215,13,110);ctx.fillStyle="#287344";ctx.beginPath();ctx.arc(x+31,210,38,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(x+5,235,25,0,Math.PI*2);ctx.fill()}
+ }else if(worldIndex===4){ // planete și stele
+   for(let i=0;i<5;i++){let x=(i*220-(dist*.12)%220);ctx.fillStyle=["#8b68d6","#d18bd8","#6b8fe8"][i%3];ctx.globalAlpha=.55;ctx.beginPath();ctx.arc(x+100,130+(i%2)*65,30+(i%3)*10,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;ctx.strokeStyle="#e4caff88";ctx.beginPath();ctx.ellipse(x+100,130+(i%2)*65,55,12,-.25,0,Math.PI*2);ctx.stroke()}
+ }else{ // oraș cyber cu linii digitale
+   ctx.strokeStyle="#64ffd055";ctx.lineWidth=2;for(let i=0;i<12;i++){let x=(i*90-(dist*.3)%90);ctx.strokeRect(x,190+(i%4)*18,55,130)}for(let y=205;y<320;y+=28){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(900,y);ctx.stroke()}
+ }
+ ctx.fillStyle=w.ground;ctx.fillRect(0,groundY,900,70);
+ ctx.fillStyle=w.glow;ctx.globalAlpha=.45;ctx.fillRect(0,groundY,900,3);ctx.globalAlpha=1;
+ for(let x=-(dist%60);x<900;x+=60){ctx.fillStyle="#ffffff18";ctx.fillRect(x,groundY+22,28,3)}}
+function draw(){let w=worlds[worldIndex];drawBackground(w);ctx.save();ctx.translate(-cameraX,0);
+ objects.forEach(o=>{if(o.type==="spike"){ctx.fillStyle=w.haz;ctx.shadowColor=w.haz;ctx.shadowBlur=13;ctx.beginPath();ctx.moveTo(o.x,o.y+o.h);ctx.lineTo(o.x+o.w/2,o.y);ctx.lineTo(o.x+o.w,o.y+o.h);ctx.closePath();ctx.fill();ctx.shadowBlur=0}
+ else{ctx.shadowColor=w.glow;ctx.shadowBlur=12;ctx.fillStyle=w.plat;ctx.fillRect(o.x,o.y,o.w,o.h);ctx.shadowBlur=0;ctx.fillStyle="#ffffff88";ctx.fillRect(o.x,o.y,o.w,3);}});
+ ctx.save();ctx.translate(player.x+17,player.y+17);ctx.rotate(player.rot);ctx.shadowColor=w.glow;ctx.shadowBlur=18;ctx.fillStyle=w.glow;ctx.fillRect(-17,-17,34,34);ctx.shadowBlur=0;ctx.fillStyle="#07101d";ctx.fillRect(-7,-7,5,5);ctx.fillRect(5,-7,5,5);ctx.restore();ctx.restore();
+ if(worldChangeFlash>0){ctx.fillStyle="#ffffff";ctx.globalAlpha=worldChangeFlash/90;ctx.fillRect(0,0,900,420);ctx.globalAlpha=1;worldChangeFlash--}}
+function update(dt){if(!running||paused||dead)return;let step=dt/16.67;dist+=speed*step;score+=.12*step;
+ const oldY=player.y, oldBottom=oldY+player.h;
+ if(secretMode){player.vy=0;if(keys.has('ArrowUp')||keys.has('Space')||keys.has('KeyW'))player.y-=5.2*step;if(keys.has('ArrowDown')||keys.has('KeyS'))player.y+=5.2*step;if(keys.has('ArrowRight')||keys.has('KeyD'))player.x+=15.5*step;if(keys.has('ArrowLeft')||keys.has('KeyA'))player.x-=9*step;player.x=Math.max(18,Math.min(cameraX+900-player.w,player.x));cameraX=Math.max(0,player.x-320);player.y=Math.max(18,Math.min(groundY-player.h,player.y));player.onGround=false;}
+ else{player.vy+=.62*step;player.y+=player.vy*step;player.onGround=false;}
+ if(!secretMode&&player.y+player.h>=groundY){player.y=groundY-player.h;player.vy=0;player.onGround=true}
+ // Platformele sunt solide deasupra: poți ateriza pe ele, dar nu poți face salturi în aer.
+ if(!secretMode)objects.forEach(o=>{if(o.type==="platform"&&player.vy>=0&&oldBottom<=o.y+3&&player.y+player.h>=o.y&&player.x+player.w>o.x&&player.x<o.x+o.w){player.y=o.y-player.h;player.vy=0;player.onGround=true}});
+ player.rot=player.onGround?0:player.rot+.09*step;
+ objects.forEach(o=>o.x-=speed*step);objects=objects.filter(o=>o.x+o.w>cameraX-20);
+ if(objects.length===0||objects[objects.length-1].x<cameraX+690)spawn();
+ let pbox={x:player.x+5,y:player.y+4,w:24,h:26};
+ if(!secretMode)for(let o of objects){if(o.type==="spike"&&rectHit(pbox,{x:o.x+5,y:o.y+9,w:o.w-10,h:o.h-9})){die();break}}
+ // Nivelul ales rămâne același pe toată durata meciului.
+ updateHud()}
+function loop(t){if(!running)return;let dt=Math.min(34,t-(last||t));last=t;if(!paused&&!dead)update(dt);draw();requestAnimationFrame(loop)}
+const keys=new Set();
+document.addEventListener("keydown",e=>{keys.add(e.code);if(e.code==="KeyF"&&!e.repeat&&running&&!paused&&!dead){secretMode=!secretMode;if(secretMode){player.vy=0;player.onGround=false;}else{player.vy=0;player.onGround=(player.y+player.h>=groundY-1);}}if(["Space","ArrowUp","KeyW"].includes(e.code)){e.preventDefault();if(dead){resetLevel();return}if(!secretMode)jump()}});
+document.addEventListener("keyup",e=>keys.delete(e.code));
+window.addEventListener("blur",()=>keys.clear());
+canvas.addEventListener("pointerdown",jump);
+document.getElementById("pauseBtn").onclick=()=>{if(dead)return;paused=!paused;document.getElementById("pauseBtn").textContent=paused?"Continuă":"Pauză";document.getElementById("message").textContent=paused?"Joc pus pe pauză.":"Continuă!";};
+document.getElementById("restartBtn").onclick=()=>{resetLevel();document.getElementById("message").textContent="Nivel reluat!"};
+document.getElementById("menuBtn").onclick=()=>{running=false;secretMode=false;keys.clear();game.style.display="none";menu.style.display="block";last=0};
+</script></body></html>
